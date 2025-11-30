@@ -1,0 +1,48 @@
+version: '3.8'
+
+services:
+  # FastAPI Backend
+  api:
+    build:
+      context: ./app
+      dockerfile: Dockerfile
+    container_name: qbi-api
+    ports:
+      - "8002:8002"
+    volumes:
+      - ./app:/app
+      - ./data:/app/data
+    env_file:
+      - .env
+    environment:
+      - PYTHONUNBUFFERED=1
+    command: uvicorn main:app --reload --host 0.0.0.0 --port 8002
+    networks:
+      - qbi-network
+    restart: unless-stopped
+
+  # Streamlit Frontend
+  ui:
+    build:
+      context: ./ui
+      dockerfile: Dockerfile
+    container_name: qbi-ui
+    ports:
+      - "8501:8501"
+    volumes:
+      - ./ui:/app
+    env_file:
+      - .env
+    environment:
+      - API_BASE_URL=http://api:8002
+      - PYTHONUNBUFFERED=1
+    depends_on:
+      - api
+    command: streamlit run app.py --server.port=8501 --server.address=0.0.0.0
+    networks:
+      - qbi-network
+    restart: unless-stopped
+
+networks:
+  qbi-network:
+    driver: bridge
