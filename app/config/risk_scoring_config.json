@@ -1,0 +1,28 @@
+{
+  "risk_scoring": {
+    "loss_ratio_boundaries": {
+      "low_medium": 0.5,
+      "medium_high": 0.75
+    },
+    "risk_score_boundaries": {
+      "low_medium": 40,
+      "medium_high": 70
+    },
+    "band_labels": {
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High"
+    }
+  },
+  "pricing_thresholds": {
+    "target_loss_ratio": 0.7,
+    "decline_loss_ratio": 0.85,
+    "decline_risk_score": 82,
+    "modify_terms_risk_score": 70,
+    "tolerance_percentage": 0.05
+  },
+  "metadata": {
+    "last_updated": "2025-12-01T03:03:27.608145Z",
+    "version": "1.0"
+  }
+}

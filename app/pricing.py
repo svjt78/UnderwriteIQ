@@ -8,6 +8,7 @@ from utils import (
     data_manager,
     loss_ratio_to_risk_score
 )
+from config_manager import config_manager
 import logging
 import copy
 
@@ -69,14 +70,18 @@ async def simulate_pricing(request: PricingRequest):
         # Calculate new risk score
         risk_score = loss_ratio_to_risk_score(predicted_lr)
 
-        # Generate recommendation based on target LR of 0.70
-        target_lr = 0.70
+        # Get config and target LR
+        config = config_manager.get_config()
+        target_lr = config["pricing_thresholds"]["target_loss_ratio"]
+
+        # Generate recommendation
         recommendation, rationale = generate_recommendation(
             predicted_lr,
             target_lr,
             risk_score,
             adjusted_premium,
-            original_premium
+            original_premium,
+            config
         )
 
         logger.info(
@@ -107,7 +112,8 @@ def generate_recommendation(
     target_lr: float,
     risk_score: int,
     adjusted_premium: float,
-    original_premium: float
+    original_premium: float,
+    config: dict = None
 ) -> tuple[str, str]:
     """
     Generate underwriting recommendation based on pricing simulation
@@ -118,19 +124,30 @@ def generate_recommendation(
         risk_score: Risk score (0-100)
         adjusted_premium: Adjusted premium amount
         original_premium: Original premium amount
+        config: Optional config dict. If None, loads from config_manager
 
     Returns:
         Tuple of (recommendation, rationale)
     """
+    if config is None:
+        config = config_manager.get_config()
+
+    # Get thresholds from config
+    pricing_thresholds = config["pricing_thresholds"]
+    decline_lr = pricing_thresholds["decline_loss_ratio"]
+    decline_risk_score = pricing_thresholds["decline_risk_score"]
+    modify_terms_risk_score = pricing_thresholds["modify_terms_risk_score"]
+    tolerance = pricing_thresholds["tolerance_percentage"]
+
     # Decline conditions
-    if predicted_lr > 0.85:
+    if predicted_lr > decline_lr:
         return (
             "Decline",
             f"Expected loss ratio of {predicted_lr:.2f} significantly exceeds target of {target_lr:.2f}. "
             "Risk is too high for profitable underwriting at any premium level."
         )
 
-    if risk_score > 85:
+    if risk_score > decline_risk_score:
         return (
             "Decline",
             f"Risk score of {risk_score} is critically high. "
@@ -138,7 +155,7 @@ def generate_recommendation(
         )
 
     # Modify Terms conditions
-    if predicted_lr > target_lr and predicted_lr <= 0.85:
+    if predicted_lr > target_lr and predicted_lr <= decline_lr:
         premium_increase_needed = ((predicted_lr / target_lr) - 1) * 100
         return (
             "Modify Terms",
@@ -147,7 +164,7 @@ def generate_recommendation(
             f"or tightening terms (higher deductible, lower limits) to achieve target profitability."
         )
 
-    if risk_score > 70 and adjusted_premium < original_premium:
+    if risk_score > modify_terms_risk_score and adjusted_premium < original_premium:
         return (
             "Modify Terms",
             f"Risk score of {risk_score} is high. Reducing premium to ${adjusted_premium:,.0f} "
@@ -156,7 +173,7 @@ def generate_recommendation(
         )
 
     # Proceed conditions
-    if predicted_lr <= target_lr and risk_score <= 70:
+    if predicted_lr <= target_lr and risk_score <= modify_terms_risk_score:
         margin = ((target_lr - predicted_lr) / target_lr) * 100
         return (
             "Proceed",
@@ -166,11 +183,12 @@ def generate_recommendation(
         )
 
     # Conditional proceed
-    if predicted_lr <= target_lr + 0.05:  # Within 5% of target
+    if predicted_lr <= target_lr + tolerance:
+        tolerance_pct = tolerance * 100
         return (
             "Proceed",
             f"Expected loss ratio of {predicted_lr:.2f} is slightly above target of {target_lr:.2f} "
-            f"but within acceptable tolerance. Consider proceeding with enhanced monitoring "
+            f"but within acceptable tolerance ({tolerance_pct:.0f}%). Consider proceeding with enhanced monitoring "
             f"or additional underwriting requirements."
         )
 

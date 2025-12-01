@@ -6,7 +6,7 @@ from schemas import SubmissionFeatures, PredictionResponse, FeatureDriver, Prior
 from utils import (
     model_manager,
     loss_ratio_to_risk_score,
-    risk_score_to_band,
+    loss_ratio_to_band,
     calculate_priority,
     generate_risk_tags,
     calculate_frequency_severity_buckets
@@ -45,8 +45,8 @@ async def predict_risk(submission: SubmissionFeatures):
         # Calculate risk score
         risk_score = loss_ratio_to_risk_score(predicted_lr)
 
-        # Get risk band
-        risk_band = risk_score_to_band(risk_score)
+        # Get risk band from loss ratio (not risk score)
+        risk_band = loss_ratio_to_band(predicted_lr)
 
         # Calculate priority
         priority = calculate_priority(risk_score, submission.base_premium)

@@ -20,6 +20,28 @@ if not API_BASE_URL:
 st.title("📊 Portfolio Dashboard")
 st.markdown("Comprehensive portfolio-level risk and profitability analytics")
 
+# Load config
+@st.cache_data(ttl=300)
+def load_config():
+    """Load configuration from API with fallback to defaults"""
+    try:
+        response = requests.get(f"{API_BASE_URL}/api/config", timeout=5)
+        if response.status_code == 200:
+            return response.json()["config"]
+    except:
+        pass
+    # Fallback to defaults
+    return {
+        "risk_scoring": {"risk_score_boundaries": {"low_medium": 40, "medium_high": 70}},
+        "pricing_thresholds": {"target_loss_ratio": 0.70}
+    }
+
+config = load_config()
+score_bounds = config["risk_scoring"]["risk_score_boundaries"]
+low_medium_threshold = score_bounds["low_medium"]
+medium_high_threshold = score_bounds["medium_high"]
+target_lr = config["pricing_thresholds"]["target_loss_ratio"]
+
 # Load portfolio data
 @st.cache_data(ttl=60)
 def load_portfolio_data():
@@ -58,7 +80,6 @@ with col1:
     )
 
 with col2:
-    target_lr = 0.70
     lr_delta = kpis['portfolio_expected_lr'] - target_lr
     st.metric(
         "Portfolio Expected LR",
@@ -96,16 +117,8 @@ col1, col2 = st.columns(2)
 with col1:
     st.subheader("Risk vs Premium Analysis")
 
-    # Add risk band colors
-    def get_risk_band_color(score):
-        if score <= 40:
-            return 'Low'
-        elif score <= 70:
-            return 'Medium'
-        else:
-            return 'High'
-
-    risk_premium_data['risk_band'] = risk_premium_data['risk_score'].apply(get_risk_band_color)
+    # Use risk_band from API (now based on loss ratio, not risk score)
+    # The risk_band field is already in the data from the API
 
     fig = px.scatter(
         risk_premium_data,
@@ -121,13 +134,15 @@ with col1:
         labels={
             'base_premium': 'Base Premium ($)',
             'risk_score': 'Risk Score',
-            'risk_band': 'Risk Band'
+            'risk_band': 'Risk Band (by Loss Ratio)'
         },
         title="Risk Score vs Premium Distribution"
     )
 
-    fig.add_hline(y=40, line_dash="dash", line_color="green", annotation_text="Low/Medium")
-    fig.add_hline(y=70, line_dash="dash", line_color="red", annotation_text="Medium/High")
+    fig.add_hline(y=low_medium_threshold, line_dash="dash", line_color="green",
+                  annotation_text=f"Low/Medium ({low_medium_threshold})")
+    fig.add_hline(y=medium_high_threshold, line_dash="dash", line_color="red",
+                  annotation_text=f"Medium/High ({medium_high_threshold})")
 
     fig.update_layout(height=400)
     st.plotly_chart(fig, use_container_width=True)
@@ -146,11 +161,12 @@ with col2:
         x=lr_by_industry_sorted['avg_lr'],
         name='Expected LR',
         orientation='h',
-        marker_color=['#d32f2f' if lr > 0.70 else '#388e3c' for lr in lr_by_industry_sorted['avg_lr']]
+        marker_color=['#d32f2f' if lr > target_lr else '#388e3c' for lr in lr_by_industry_sorted['avg_lr']]
     ))
 
     # Add target LR line
-    fig.add_vline(x=0.70, line_dash="dash", line_color="blue", annotation_text="Target LR")
+    fig.add_vline(x=target_lr, line_dash="dash", line_color="blue",
+                  annotation_text=f"Target LR ({target_lr:.2f})")
 
     fig.update_layout(
         title="Average Loss Ratio by Industry",
@@ -250,8 +266,8 @@ st.subheader("Portfolio Insights & Recommendations")
 insights = []
 
 # LR insight
-if kpis['portfolio_expected_lr'] > 0.70:
-    insights.append(f"⚠️ **Portfolio LR ({kpis['portfolio_expected_lr']:.3f}) exceeds target (0.70)** - Consider rate increases or stricter underwriting guidelines")
+if kpis['portfolio_expected_lr'] > target_lr:
+    insights.append(f"⚠️ **Portfolio LR ({kpis['portfolio_expected_lr']:.3f}) exceeds target ({target_lr:.2f})** - Consider rate increases or stricter underwriting guidelines")
 else:
     insights.append(f"✅ **Portfolio LR ({kpis['portfolio_expected_lr']:.3f}) is within target** - Profitability outlook is favorable")
 

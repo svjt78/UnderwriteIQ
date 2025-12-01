@@ -11,6 +11,7 @@ from schemas import (
     SubmissionFeatures
 )
 from utils import data_manager, model_manager
+from config_manager import config_manager
 import logging
 import pandas as pd
 
@@ -42,6 +43,19 @@ async def get_portfolio_analytics():
 
         df = data_manager.get_all_submissions()
 
+        # Recalculate risk scores and bands using current config
+        from utils import loss_ratio_to_risk_score, loss_ratio_to_band
+        config = config_manager.get_config()
+
+        for idx in df.index:
+            predicted_lr = df.loc[idx, 'predicted_lr']
+            # Recalculate risk score from loss ratio
+            new_risk_score = loss_ratio_to_risk_score(predicted_lr, config)
+            df.loc[idx, 'risk_score'] = new_risk_score
+            # Determine risk band directly from loss ratio (not risk score)
+            new_risk_band = loss_ratio_to_band(predicted_lr, config)
+            df.loc[idx, 'risk_band'] = new_risk_band
+
         # Calculate KPIs
         kpis = calculate_kpis(df)
 
@@ -51,7 +65,8 @@ async def get_portfolio_analytics():
             'business_name',
             'risk_score',
             'base_premium',
-            'predicted_lr'
+            'predicted_lr',
+            'risk_band'
         ]].to_dict('records')
 
         # Loss ratio by industry
@@ -90,8 +105,8 @@ def calculate_kpis(df: pd.DataFrame) -> PortfolioKPIs:
     # Total submissions
     total_submissions = len(df)
 
-    # High-risk ratio (risk score > 70)
-    high_risk_count = (df['risk_score'] > 70).sum()
+    # High-risk ratio (based on risk_band which is determined by loss ratio)
+    high_risk_count = (df['risk_band'] == 'High').sum()
     high_risk_ratio = float(high_risk_count / total_submissions)
 
     # Top industries by premium
@@ -185,6 +200,9 @@ async def get_all_submissions():
     """
     Get all submissions with predictions
 
+    Recalculates risk scores and risk bands using current configuration
+    to ensure displayed values reflect any config changes.
+
     Returns:
         List of all submissions with risk scores and predictions
     """
@@ -197,10 +215,33 @@ async def get_all_submissions():
 
         df = data_manager.get_all_submissions()
 
+        # Recalculate risk scores and risk bands using current config
+        from utils import loss_ratio_to_risk_score, loss_ratio_to_band, calculate_priority, generate_risk_tags
+
+        # Get current config
+        config = config_manager.get_config()
+
+        # Recalculate for each submission
+        for idx in df.index:
+            predicted_lr = df.loc[idx, 'predicted_lr']
+
+            # Recalculate risk score using current config
+            new_risk_score = loss_ratio_to_risk_score(predicted_lr, config)
+            df.loc[idx, 'risk_score'] = new_risk_score
+
+            # Determine risk band from loss ratio (not risk score)
+            new_risk_band = loss_ratio_to_band(predicted_lr, config)
+            df.loc[idx, 'risk_band'] = new_risk_band
+
+            # Recalculate priority using current config
+            base_premium = df.loc[idx, 'base_premium']
+            new_priority = calculate_priority(new_risk_score, base_premium, config)
+            df.loc[idx, 'priority'] = new_priority
+
         # Convert to list of dicts
         submissions = df.to_dict('records')
 
-        logger.info(f"Retrieved {len(submissions)} submissions")
+        logger.info(f"Retrieved {len(submissions)} submissions with recalculated risk scores")
 
         return {"submissions": submissions, "count": len(submissions)}
 
@@ -216,11 +257,13 @@ async def get_submission_by_id(submission_id: str):
     """
     Get a single submission by ID
 
+    Recalculates risk score and risk band using current configuration.
+
     Args:
         submission_id: Submission ID
 
     Returns:
-        Submission data
+        Submission data with recalculated risk metrics
     """
     try:
         if not data_manager.is_loaded():
@@ -231,7 +274,22 @@ async def get_submission_by_id(submission_id: str):
 
         submission = data_manager.get_submission(submission_id)
 
-        logger.info(f"Retrieved submission {submission_id}")
+        # Recalculate risk score and band using current config
+        from utils import loss_ratio_to_risk_score, loss_ratio_to_band, calculate_priority
+        config = config_manager.get_config()
+
+        predicted_lr = submission['predicted_lr']
+        new_risk_score = loss_ratio_to_risk_score(predicted_lr, config)
+        submission['risk_score'] = new_risk_score
+
+        # Determine risk band from loss ratio (not risk score)
+        new_risk_band = loss_ratio_to_band(predicted_lr, config)
+        submission['risk_band'] = new_risk_band
+
+        new_priority = calculate_priority(new_risk_score, submission['base_premium'], config)
+        submission['priority'] = new_priority
+
+        logger.info(f"Retrieved submission {submission_id} with recalculated risk score")
 
         return submission
 

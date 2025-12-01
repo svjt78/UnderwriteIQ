@@ -228,33 +228,96 @@ class DataManager:
         return self.df.copy()
 
 
-def loss_ratio_to_risk_score(lr: float) -> int:
+def loss_ratio_to_risk_score(lr: float, config: dict = None) -> int:
     """
-    Convert loss ratio to risk score (0-100)
+    Convert loss ratio to risk score (0-100) using configurable boundaries
 
-    LR < 0.50 -> Low risk (0-40)
-    LR 0.50-0.75 -> Medium risk (41-70)
-    LR > 0.75 -> High risk (71-100)
+    Args:
+        lr: Loss ratio to convert
+        config: Optional config dict. If None, loads from config_manager
+
+    Returns:
+        Risk score from 0-100
     """
-    if lr < 0.50:
-        return int((lr / 0.50) * 40)
-    elif lr < 0.75:
-        return int(40 + ((lr - 0.50) / 0.25) * 30)
+    if config is None:
+        from config_manager import config_manager
+        config = config_manager.get_config()
+
+    lr_bounds = config["risk_scoring"]["loss_ratio_boundaries"]
+    score_bounds = config["risk_scoring"]["risk_score_boundaries"]
+
+    low_medium_lr = lr_bounds["low_medium"]
+    medium_high_lr = lr_bounds["medium_high"]
+    low_medium_score = score_bounds["low_medium"]
+    medium_high_score = score_bounds["medium_high"]
+
+    if lr < low_medium_lr:
+        # Low risk band: map [0, low_medium_lr] → [0, low_medium_score]
+        return int((lr / low_medium_lr) * low_medium_score)
+    elif lr < medium_high_lr:
+        # Medium risk band: map [low_medium_lr, medium_high_lr] → [low_medium_score, medium_high_score]
+        lr_range = medium_high_lr - low_medium_lr
+        score_range = medium_high_score - low_medium_score
+        return int(low_medium_score + ((lr - low_medium_lr) / lr_range) * score_range)
     else:
-        return int(min(70 + ((lr - 0.75) / 0.75) * 30, 100))
+        # High risk band: map [medium_high_lr, ∞] → [medium_high_score, 100]
+        score_range = 100 - medium_high_score
+        return int(min(medium_high_score + ((lr - medium_high_lr) / medium_high_lr) * score_range, 100))
 
 
-def risk_score_to_band(score: int) -> str:
-    """Convert risk score to band"""
-    if score <= 40:
-        return "Low"
-    elif score <= 70:
-        return "Medium"
+def risk_score_to_band(score: int, config: dict = None) -> str:
+    """
+    Convert risk score to band label using configurable boundaries
+
+    Args:
+        score: Risk score (0-100)
+        config: Optional config dict. If None, loads from config_manager
+
+    Returns:
+        Band label (Low/Medium/High)
+    """
+    if config is None:
+        from config_manager import config_manager
+        config = config_manager.get_config()
+
+    score_bounds = config["risk_scoring"]["risk_score_boundaries"]
+    labels = config["risk_scoring"]["band_labels"]
+
+    if score <= score_bounds["low_medium"]:
+        return labels["low"]
+    elif score <= score_bounds["medium_high"]:
+        return labels["medium"]
     else:
-        return "High"
+        return labels["high"]
 
 
-def calculate_priority(risk_score: int, premium: float) -> str:
+def loss_ratio_to_band(lr: float, config: dict = None) -> str:
+    """
+    Convert loss ratio to band label using configurable loss ratio boundaries
+
+    Args:
+        lr: Loss ratio to convert
+        config: Optional config dict. If None, loads from config_manager
+
+    Returns:
+        Band label (Low/Medium/High)
+    """
+    if config is None:
+        from config_manager import config_manager
+        config = config_manager.get_config()
+
+    lr_bounds = config["risk_scoring"]["loss_ratio_boundaries"]
+    labels = config["risk_scoring"]["band_labels"]
+
+    if lr <= lr_bounds["low_medium"]:
+        return labels["low"]
+    elif lr <= lr_bounds["medium_high"]:
+        return labels["medium"]
+    else:
+        return labels["high"]
+
+
+def calculate_priority(risk_score: int, premium: float, config: dict = None) -> str:
     """
     Calculate priority based on risk score and premium
 
@@ -262,45 +325,69 @@ def calculate_priority(risk_score: int, premium: float) -> str:
     Medium priority: Medium risk and medium premium
     Low priority: Low risk and low premium
     """
-    is_high_risk = risk_score > 70
+    if config is None:
+        from config_manager import config_manager
+        config = config_manager.get_config()
+
+    score_bounds = config["risk_scoring"]["risk_score_boundaries"]
+    is_high_risk = risk_score > score_bounds["medium_high"]
     is_high_premium = premium > 100000
 
     if is_high_risk or is_high_premium:
         return "High"
-    elif risk_score > 40 or premium > 50000:
+    elif risk_score > score_bounds["low_medium"] or premium > 50000:
         return "Medium"
     else:
         return "Low"
 
 
-def generate_risk_tags(submission: Dict[str, Any], risk_score: int) -> List[str]:
-    """Generate risk tags based on submission characteristics"""
+def generate_risk_tags(submission: Dict[str, Any], risk_score: int, flags_config: dict = None) -> List[str]:
+    """
+    Generate risk tags based on submission characteristics
+
+    Args:
+        submission: Submission data dictionary
+        risk_score: ML-predicted risk score (0-100)
+        flags_config: Optional flags config dict. If None, loads from config_manager
+
+    Returns:
+        List of applicable risk tag labels
+
+    Note:
+        - Industry codes and CAT regions are hardcoded (not configurable)
+        - Numeric thresholds are configurable via flags_config
+    """
+    if flags_config is None:
+        from config_manager import config_manager
+        flags_config = config_manager.get_flags_config()
+
+    thresholds = flags_config["business_risk_flags"]
     tags = []
 
-    # High loss history
-    if submission.get('prior_losses_count', 0) > 3:
+    # High loss history (CONFIGURABLE)
+    if submission.get('prior_losses_count', 0) > thresholds["high_loss_count"]:
         tags.append("High loss history")
 
-    # High risk industry
+    # High risk industry (HARDCODED - not configurable)
     high_risk_industries = ["23", "48-49", "72"]  # Construction, Transportation, Food Services
     if submission.get('industry_code') in high_risk_industries:
         tags.append("High-risk industry")
 
-    # CAT-exposed regions
+    # CAT-exposed regions (HARDCODED - not configurable)
     cat_regions = ["Southeast", "Southwest"]  # Hurricane/tornado zones
     if submission.get('region') in cat_regions:
         tags.append("CAT-exposed region")
 
-    # High employee count
-    if submission.get('employees', 0) > 500:
+    # Large workforce (CONFIGURABLE)
+    if submission.get('employees', 0) > thresholds["large_workforce"]:
         tags.append("Large workforce")
 
-    # High severity losses
-    if submission.get('prior_losses_incurred', 0) > 200000:
+    # High severity losses (CONFIGURABLE)
+    if submission.get('prior_losses_incurred', 0) > thresholds["high_severity_amount"]:
         tags.append("High severity losses")
 
-    # Overall high risk
-    if risk_score > 80:
+    # Critical risk level (CONFIGURABLE)
+    if risk_score > thresholds["critical_risk_score"]:
         tags.append("Critical risk level")
 
     return tags

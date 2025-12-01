@@ -18,14 +18,53 @@ if not API_BASE_URL:
 st.title("🔍 Submission Details & Risk Assessment")
 
 # Helper functions
+@st.cache_data(ttl=300)
+def load_config():
+    """Load configuration from API with fallback to defaults"""
+    try:
+        response = requests.get(f"{API_BASE_URL}/api/config", timeout=5)
+        if response.status_code == 200:
+            return response.json()["config"]
+    except:
+        pass
+    # Fallback to defaults
+    return {
+        "risk_scoring": {
+            "risk_score_boundaries": {"low_medium": 40, "medium_high": 70}
+        }
+    }
+
+# Load config
+config = load_config()
+score_bounds = config["risk_scoring"]["risk_score_boundaries"]
+low_medium_threshold = score_bounds["low_medium"]
+medium_high_threshold = score_bounds["medium_high"]
+lr_bounds = config["risk_scoring"].get("loss_ratio_boundaries", {"low_medium": 0.50, "medium_high": 0.75})
+lr_low_medium = lr_bounds["low_medium"]
+lr_medium_high = lr_bounds["medium_high"]
+
 def get_risk_badge(score):
-    """Return HTML badge for risk score"""
-    if score <= 40:
+    """Return HTML badge for risk score (using dynamic config)"""
+    if score <= low_medium_threshold:
         return f'<span style="background-color:#388e3c;color:white;padding:0.3rem 0.6rem;border-radius:0.3rem;font-weight:bold;">{score} - LOW RISK</span>'
-    elif score <= 70:
+    elif score <= medium_high_threshold:
         return f'<span style="background-color:#f57c00;color:white;padding:0.3rem 0.6rem;border-radius:0.3rem;font-weight:bold;">{score} - MEDIUM RISK</span>'
     else:
         return f'<span style="background-color:#d32f2f;color:white;padding:0.3rem 0.6rem;border-radius:0.3rem;font-weight:bold;">{score} - HIGH RISK</span>'
+
+def get_risk_badge_from_lr(lr, risk_score):
+    """Return HTML badge based on loss ratio (which determines risk category)"""
+    if lr <= lr_low_medium:
+        risk_level = "LOW RISK"
+        color = "#388e3c"
+    elif lr <= lr_medium_high:
+        risk_level = "MEDIUM RISK"
+        color = "#f57c00"
+    else:
+        risk_level = "HIGH RISK"
+        color = "#d32f2f"
+
+    return f'<span style="background-color:{color};color:white;padding:0.3rem 0.6rem;border-radius:0.3rem;font-weight:bold;">{risk_level}</span>'
 
 @st.cache_data(ttl=60)
 def load_all_submissions():
@@ -135,24 +174,28 @@ with left_col:
     st.markdown("---")
     st.subheader("Risk Assessment")
 
-    # Risk score badge
+    # Risk score badge (categorization based on loss ratio)
     risk_score = submission.get('risk_score', 50)
-    st.markdown(get_risk_badge(risk_score), unsafe_allow_html=True)
+    expected_lr = submission.get('expected_loss_ratio', 0.60)
+    st.markdown(get_risk_badge_from_lr(expected_lr, risk_score), unsafe_allow_html=True)
 
-    # Key metrics
-    col1, col2, col3 = st.columns(3)
+    # Key metrics - 2x2 grid
+    col1, col2 = st.columns(2)
     with col1:
-        expected_lr = submission.get('expected_loss_ratio', 0.60)
-        st.metric("Expected Loss Ratio", f"{expected_lr:.3f}")
+        st.metric("Expected Risk Score", risk_score)
     with col2:
+        st.metric("Expected Loss Ratio", f"{expected_lr:.3f}")
+
+    col1, col2 = st.columns(2)
+    with col1:
         freq = submission.get('frequency_bucket', 'Unknown')
         st.metric("Frequency Bucket", freq)
-    with col3:
+    with col2:
         sev = submission.get('severity_bucket', 'Unknown')
         st.metric("Severity Bucket", sev)
 
-    # Business Risk Flags (rule-based)
-    st.markdown("**Business Risk Flags:**")
+    # Actuarial Risk Flags (rule-based)
+    st.markdown("**Actuarial Risk Flags:**")
     st.caption("Industry and operational characteristics flagged by underwriting rules")
     tags = submission.get('tags', [])
 

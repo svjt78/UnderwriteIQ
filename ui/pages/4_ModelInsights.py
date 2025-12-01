@@ -21,6 +21,28 @@ if not API_BASE_URL:
 st.title("🤖 Model Insights & Transparency")
 st.markdown("Understanding the ML risk scoring model")
 
+# Load config
+@st.cache_data(ttl=300)
+def load_config():
+    """Load configuration from API with fallback to defaults"""
+    try:
+        response = requests.get(f"{API_BASE_URL}/api/config", timeout=5)
+        if response.status_code == 200:
+            return response.json()["config"]
+    except:
+        pass
+    # Fallback to defaults
+    return {
+        "risk_scoring": {"risk_score_boundaries": {"low_medium": 40, "medium_high": 70}},
+        "pricing_thresholds": {"target_loss_ratio": 0.70}
+    }
+
+config = load_config()
+score_bounds = config["risk_scoring"]["risk_score_boundaries"]
+low_medium_threshold = score_bounds["low_medium"]
+medium_high_threshold = score_bounds["medium_high"]
+target_lr = config["pricing_thresholds"]["target_loss_ratio"]
+
 # Load submissions data for analysis
 @st.cache_data(ttl=60)
 def load_submissions():
@@ -182,16 +204,12 @@ st.markdown("---")
 st.subheader("Risk Band Performance")
 
 st.markdown("""
-Analysis of model predictions grouped by risk bands. This helps validate that high-risk submissions
-actually have higher loss ratios.
+Analysis of model predictions grouped by risk bands. Risk bands are now based on **Loss Ratio**
+(not risk score). This helps validate that high-risk submissions actually have higher loss ratios.
 """)
 
-# Create risk bands
-df['risk_band'] = pd.cut(
-    df['risk_score'],
-    bins=[0, 40, 70, 100],
-    labels=['Low (0-40)', 'Medium (41-70)', 'High (71-100)']
-)
+# Use risk_band from API (now based on loss ratio, not risk score)
+# Risk bands: Low (LR ≤ 0.50), Medium (LR 0.50-0.75), High (LR > 0.75)
 
 band_analysis = df.groupby('risk_band').agg({
     'submission_id': 'count',
@@ -227,9 +245,9 @@ with col1:
         title="Submission Count by Risk Band",
         color='Risk Band',
         color_discrete_map={
-            'Low (0-40)': '#388e3c',
-            'Medium (41-70)': '#f57c00',
-            'High (71-100)': '#d32f2f'
+            f'Low (0-{low_medium_threshold})': '#388e3c',
+            f'Medium ({low_medium_threshold+1}-{medium_high_threshold})': '#f57c00',
+            f'High ({medium_high_threshold+1}-100)': '#d32f2f'
         }
     )
     fig.update_layout(showlegend=False, height=300)
@@ -253,7 +271,8 @@ with col2:
         marker_color='#ff7f0e'
     ))
 
-    fig.add_hline(y=0.70, line_dash="dash", line_color="red", annotation_text="Target LR")
+    fig.add_hline(y=target_lr, line_dash="dash", line_color="red",
+                  annotation_text=f"Target LR ({target_lr:.2f})")
 
     fig.update_layout(
         title="Loss Ratio by Risk Band",
@@ -289,7 +308,8 @@ with col1:
         title="Distribution of Predicted Loss Ratios",
         labels={'predicted_lr': 'Predicted Loss Ratio', 'count': 'Frequency'}
     )
-    fig.add_vline(x=0.70, line_dash="dash", line_color="red", annotation_text="Target")
+    fig.add_vline(x=target_lr, line_dash="dash", line_color="red",
+                  annotation_text=f"Target ({target_lr:.2f})")
     fig.update_layout(showlegend=False, height=300)
     st.plotly_chart(fig, use_container_width=True)
 
@@ -302,8 +322,10 @@ with col2:
         title="Distribution of Risk Scores",
         labels={'risk_score': 'Risk Score', 'count': 'Frequency'}
     )
-    fig.add_vline(x=40, line_dash="dash", line_color="green")
-    fig.add_vline(x=70, line_dash="dash", line_color="red")
+    fig.add_vline(x=low_medium_threshold, line_dash="dash", line_color="green",
+                  annotation_text=f"Low/Med ({low_medium_threshold})")
+    fig.add_vline(x=medium_high_threshold, line_dash="dash", line_color="red",
+                  annotation_text=f"Med/High ({medium_high_threshold})")
     fig.update_layout(showlegend=False, height=300)
     st.plotly_chart(fig, use_container_width=True)
 

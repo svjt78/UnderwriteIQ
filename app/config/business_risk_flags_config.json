@@ -1,0 +1,12 @@
+{
+  "business_risk_flags": {
+    "high_loss_count": 3,
+    "large_workforce": 500,
+    "high_severity_amount": 200000,
+    "critical_risk_score": 80
+  },
+  "metadata": {
+    "last_updated": "2025-11-30T19:31:34.029033Z",
+    "version": "1.0"
+  }
+}

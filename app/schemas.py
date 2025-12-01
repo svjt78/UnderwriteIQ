@@ -223,6 +223,113 @@ class SubmissionDetailsResponse(BaseModel):
 class HealthResponse(BaseModel):
     """Health check response"""
     status: str
-    version: str
+    version: str = "1.0.0"
     model_loaded: bool
     data_loaded: bool
+    config_loaded: bool = True
+    flags_config_loaded: bool = True
+
+
+# Configuration Models
+
+class LossRatioBoundaries(BaseModel):
+    """Loss ratio boundaries for risk bands"""
+    low_medium: float = Field(gt=0.0, lt=2.0, description="Low/Medium boundary")
+    medium_high: float = Field(gt=0.0, lt=2.0, description="Medium/High boundary")
+
+
+class RiskScoreBoundaries(BaseModel):
+    """Risk score boundaries for risk bands"""
+    low_medium: int = Field(gt=0, lt=100, description="Low/Medium boundary")
+    medium_high: int = Field(gt=0, lt=100, description="Medium/High boundary")
+
+
+class BandLabels(BaseModel):
+    """Labels for risk bands"""
+    low: str = "Low"
+    medium: str = "Medium"
+    high: str = "High"
+
+
+class RiskScoringRules(BaseModel):
+    """Risk scoring configuration"""
+    loss_ratio_boundaries: LossRatioBoundaries
+    risk_score_boundaries: RiskScoreBoundaries
+    band_labels: BandLabels
+
+
+class PricingThresholds(BaseModel):
+    """Pricing and recommendation thresholds"""
+    target_loss_ratio: float = Field(gt=0.0, lt=2.0, description="Target loss ratio for recommendations")
+    decline_loss_ratio: float = Field(gt=0.0, lt=2.0, description="Loss ratio threshold for decline")
+    decline_risk_score: int = Field(gt=0, le=100, description="Risk score threshold for decline")
+    modify_terms_risk_score: int = Field(gt=0, le=100, description="Risk score threshold for modify terms")
+    tolerance_percentage: float = Field(ge=0.0, le=1.0, description="Tolerance as decimal (e.g., 0.05 = 5%)")
+
+
+class ConfigMetadata(BaseModel):
+    """Configuration metadata"""
+    last_updated: str
+    version: str = "1.0"
+
+
+class RiskScoringConfig(BaseModel):
+    """Complete risk scoring configuration"""
+    risk_scoring: RiskScoringRules
+    pricing_thresholds: PricingThresholds
+    metadata: ConfigMetadata
+
+
+class RiskScoringConfigUpdate(BaseModel):
+    """Configuration update request (no metadata)"""
+    risk_scoring: RiskScoringRules
+    pricing_thresholds: PricingThresholds
+
+
+class ConfigResponse(BaseModel):
+    """Response from GET /api/config"""
+    config: RiskScoringConfig
+    message: str = "Configuration retrieved successfully"
+
+
+class ConfigUpdateResponse(BaseModel):
+    """Response from PUT /api/config"""
+    success: bool
+    message: str
+    config: Optional[RiskScoringConfig] = None
+    errors: Optional[List[str]] = None
+
+
+# Business Risk Flags Configuration Models
+
+class BusinessRiskFlagsRules(BaseModel):
+    """Business risk flags thresholds"""
+    high_loss_count: int = Field(gt=0, le=20, description="Threshold for high loss history flag")
+    large_workforce: int = Field(gt=0, le=10000, description="Threshold for large workforce flag")
+    high_severity_amount: float = Field(gt=0.0, le=10000000.0, description="Threshold for high severity losses flag ($)")
+    critical_risk_score: int = Field(ge=0, le=100, description="Threshold for critical risk level flag")
+
+
+class BusinessRiskFlagsConfig(BaseModel):
+    """Complete business risk flags configuration"""
+    business_risk_flags: BusinessRiskFlagsRules
+    metadata: ConfigMetadata
+
+
+class BusinessRiskFlagsConfigUpdate(BaseModel):
+    """Configuration update request (no metadata)"""
+    business_risk_flags: BusinessRiskFlagsRules
+
+
+class FlagsConfigResponse(BaseModel):
+    """Response from GET /api/flags-config"""
+    config: BusinessRiskFlagsConfig
+    message: str = "Business risk flags configuration retrieved successfully"
+
+
+class FlagsConfigUpdateResponse(BaseModel):
+    """Response from PUT /api/flags-config"""
+    success: bool
+    message: str
+    config: Optional[BusinessRiskFlagsConfig] = None
+    errors: Optional[List[str]] = None
